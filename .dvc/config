@@ -1,0 +1,2 @@
+['remote "azure"']
+    url = azure://phase2-placeholder/ecommerce-purchase-mlops

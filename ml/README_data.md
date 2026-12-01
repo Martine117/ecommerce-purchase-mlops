@@ -35,23 +35,55 @@ UCI supplied 12,330 rows. Preparation removed 125 exact duplicates, leaving 12,2
 | Fixed validation | 2,215 | 349 | `7f299428c4337544f241fbf40296579f2aed0bd58ed973a22bb6964daa5ae891` |
 | Fixed test | 2,711 | 431 | `229525c8e60155f276eb10dea41d677ec90a99388ceca30da541a4edd32dd110` |
 
-## Run locally
+## Restore or rebuild the DVC snapshots
 
-From the repository root in PowerShell with Python 3.13, using new directories for each preparation or training run.
+Install the development dependencies from the repository root with Python 3.13. If this checkout has a populated DVC cache, use `dvc checkout` to restore the data, then verify it with `dvc status`.
 
 ```powershell
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r ml/requirements-dev.txt
+.venv/Scripts/python.exe -m dvc checkout
+.venv/Scripts/python.exe -m dvc status
+```
+
+For a fresh checkout before Azure is available, download the pinned UCI source and regenerate the data. Build into a new directory because `data/prepared/` also contains the Git-tracked DVC pointers. Run the following on a checkout with no prepared outputs.
+
+```powershell
 New-Item -ItemType Directory -Force data/raw | Out-Null
 Invoke-WebRequest -Uri "https://archive.ics.uci.edu/static/public/468/online+shoppers+purchasing+intention+dataset.zip" -OutFile data/raw/uci-468.zip
 Expand-Archive -Path data/raw/uci-468.zip -DestinationPath data/raw -Force
-.venv/Scripts/python.exe -m ml.data
-.venv/Scripts/python.exe -m ml.train
-.venv/Scripts/python.exe -m pytest -q
+.venv/Scripts/python.exe -m ml.data --output data/rebuilt
+Copy-Item data/rebuilt/v1,data/rebuilt/v2,data/rebuilt/evaluation,data/rebuilt/manifest.json -Destination data/prepared -Recurse
+.venv/Scripts/python.exe -m dvc commit
+.venv/Scripts/python.exe -m dvc status
+git diff --exit-code -- data/prepared
 ```
 
-On Linux or macOS, use `.venv/bin/python` and extract the same UCI ZIP into `data/raw/`. To repeat without replacing files, use `ml.data --output data/repeat` and `ml.train --data data/repeat --output artifacts/repeat`. Both commands validate inputs before publishing their output directories.
+The last command should report no DVC pointer changes. See the [training and tracking commands](README_experiments.md#shared-mlflow-tracking-and-registry) for the next step. On Linux or macOS, use `.venv/bin/python` and your platform's ZIP extraction and copy commands.
 
-## DVC and Azure handoff
+## DVC snapshot identifiers
 
-The prepared layout has separate `v1/`, `v2/` and `evaluation/` directories and a manifest with source and file checksums. Git ignores the data and artifact paths. In Phase 2, initialize DVC on the integration path, record the preparation outputs in root-level `dvc.yaml` and `dvc.lock`, and push the cached data to a team-authorized Azure Blob remote. Record the DVC identifiers alongside the source SHA-256 and the Phase 1 code revision. Keep Azure credentials in local or CI secrets.
+The pointers are under `data/prepared/`. DVC directory IDs ending in `.dir` cover the complete directory contents. The CSV SHA-256 values above independently verify individual split files.
+
+| Snapshot | DVC MD5 |
+| --- | --- |
+| V1 training | `dda9994afbe7ac53e02e89b9d61923d3.dir` |
+| V2 training | `0bbf3b567ee0f372f77479ae08cdf7c2.dir` |
+| Fixed validation and test | `c445e4ec1fbb27234a7076fd24835ef9.dir` |
+| Manifest | `109877bbd9b72d010cd777148baa7a21` |
+
+Regenerating from the pinned UCI CSV produced byte-identical training, validation and test CSVs and manifest. Local DVC status reported no changes.
+
+## Azure handoff
+
+The named remote `azure` has a placeholder container and is not the default. Once the team has Azure Blob Storage access, replace the URL and set the storage account name. Authenticate with the team's approved Azure identity and ensure it has blob access. Then publish the local cache and verify a pull from a clean checkout with a separate cache. [DVC Azure configuration](https://doc.dvc.org/user-guide/data-management/remote-storage/azure-blob-storage)
+
+```powershell
+.venv/Scripts/python.exe -m dvc remote modify azure url "azure://<team-container>/ecommerce-purchase-mlops"
+.venv/Scripts/python.exe -m dvc remote modify azure account_name "<storage-account>"
+.venv/Scripts/python.exe -m dvc push -r azure
+# From a clean checkout after the remote configuration is shared:
+.venv/Scripts/python.exe -m dvc pull -r azure
+```
+
+Keep any credentials in the Azure identity provider, environment variables or DVC's ignored local config. The Phase 2 verification used the local DVC cache.

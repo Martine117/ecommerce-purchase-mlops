@@ -59,6 +59,32 @@ purchase_scores = pipeline.predict_proba(example_dataframe)[:, 1]
 
 Use the [arrival-time schema](README_data.md#prediction-point-and-feature-contract) for the input DataFrame. The saved threshold applies to the labels returned by both flavors.
 
-## Phase 2 handoff
+## Shared MLflow tracking and registry
 
-Connect a shared MLflow Tracking server and Model Registry. Log each run's Git SHA, DVC hash, release, hyperparameters, metrics, threshold and model artifact. Before evaluating future candidates for promotion, define a minimum ROC-AUC and required improvement over the current champion on the same held-out data. Record the approved model version and promotion decision, then verify the `champion` alias and rollback against the serving contract.
+Use the **Remote → Experiments** settings in the existing DagsHub repository to find its tracking URI. Copy `.env.example` to the ignored `.env` and supply `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` with the HTTPS tracking URI, DagsHub username, and access token. You can also set them in the process environment. Set `MLFLOW_EXPERIMENT_NAME` to override the default `ecommerce-purchase-prediction`. The commands use the selected tracking endpoint for the registry as well.
+
+After restoring or rebuilding the DVC snapshots, run from a clean Git checkout. Pick a new output directory.
+
+```powershell
+.venv/Scripts/python.exe -m ml.train --output artifacts/phase2
+.venv/Scripts/python.exe -m ml.tracking log --run-dir artifacts/phase2
+.venv/Scripts/python.exe -m ml.tracking promote --run-id "<V2-logistic-run-id>" --bootstrap
+.venv/Scripts/python.exe -m ml.tracking promote --run-id "<candidate-run-id>"
+```
+
+The log command verifies the snapshot manifest and DVC status. It records four runs with model parameters, thresholds, validation and test metrics and confusion matrix counts, Git SHA, DVC IDs, and the complete MLflow model directory. It reads back the finished run and its artifact listing before returning each run ID. The promotion command loads the model artifact before assigning the alias and reads back the version after assignment. In DagsHub, verify each run under **Experiments** and the version and alias under **Model Registry**. [DagsHub MLflow setup](https://dagshub.com/docs/integration_guide/mlflow_tracking/)
+
+For a local rehearsal, use the development requirements and start the server in a separate PowerShell session from the repository root.
+
+```powershell
+New-Item -ItemType Directory -Force .cache | Out-Null
+.venv/Scripts/python.exe -m mlflow server --host 127.0.0.1 --port 5500 --workers 1 --backend-store-uri sqlite:///.cache/phase2-mlflow.db --artifacts-destination .cache/phase2-mlflow-artifacts
+```
+
+Set `$env:MLFLOW_TRACKING_URI = "http://127.0.0.1:5500"` in the shell where you train, log and promote. The database and model artifacts stay under the ignored `.cache` directory.
+
+## Promotion policy
+
+The model is registered as `ecommerce-purchase-predictor`. Bootstrap explicitly approves the validation-selected V2 logistic baseline if its validation ROC-AUC is at least **0.65** and the artifact can be loaded. Once initialized, a candidate must meet the same floor and improve validation ROC-AUC by at least **0.01 absolute** over the current champion, using the same validation CSV checksum. The policy uses validation metrics for promotion. The fixed held-out test metrics are for reporting.
+
+Run promotion from one authorized writer at a time because MLflow alias updates do not provide an atomic compare-and-set operation. An eligible model must be ready before the alias is switched, and the tool checks that the prior alias is still current immediately before switching. Failed quality or split checks retain the existing version. Decisions and reasons are recorded on the evaluated run. V2 random forest's measured validation ROC-AUC of 0.6782 is below the baseline's 0.6850, so it does not meet the promotion threshold.

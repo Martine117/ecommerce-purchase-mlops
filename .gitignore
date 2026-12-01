@@ -37,7 +37,13 @@ secrets/
 .dvc/config.local
 
 # Dataset payloads and local model artifacts
-/data/
+/data/*
+!/data/prepared/
+/data/prepared/*
+!/data/prepared/v1.dvc
+!/data/prepared/v2.dvc
+!/data/prepared/evaluation.dvc
+!/data/prepared/manifest.json.dvc
 /datasets/
 /ml/data/
 /ml/datasets/
