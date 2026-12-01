@@ -35,18 +35,38 @@ UCI supplied 12,330 rows. Preparation removed 125 exact duplicates, leaving 12,2
 | Fixed validation | 2,215 | 349 | `7f299428c4337544f241fbf40296579f2aed0bd58ed973a22bb6964daa5ae891` |
 | Fixed test | 2,711 | 431 | `229525c8e60155f276eb10dea41d677ec90a99388ceca30da541a4edd32dd110` |
 
-## Restore or rebuild the DVC snapshots
+## Restore from DagsHub Storage
 
-Install the development dependencies from the repository root with Python 3.13. If this checkout has a populated DVC cache, use `dvc checkout` to restore the data, then verify it with `dvc status`.
+The named remote `dagshub` uses the built-in `s3://dvc` bucket at the repository's S3 endpoint, `https://dagshub.com/Martine117/ecommerce-purchase-mlops.s3`. It is available as an alternative to Azure, subject to professor approval. Select it explicitly with `-r dagshub`. [DagsHub Storage setup](https://dagshub.com/docs/feature_guide/dagshub_storage/#working-with-the-dvc-remote)
+
+Install the development dependencies from the repository root with Python 3.13. They include DVC's S3 adapter.
 
 ```powershell
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r ml/requirements-dev.txt
-.venv/Scripts/python.exe -m dvc checkout
-.venv/Scripts/python.exe -m dvc status
 ```
 
-For a fresh checkout before Azure is available, download the pinned UCI source and regenerate the data. Build into a new directory because `data/prepared/` also contains the Git-tracked DVC pointers. Run the following on a checkout with no prepared outputs.
+Use a DagsHub access token for both S3 credential fields. The following commands prompt without echoing the token and pass it only to the local process environment. Run them in a dedicated PowerShell session. The token used for MLflow can also be used here if it has repository storage access.
+
+```powershell
+$token = Read-Host "DagsHub access token" -AsSecureString
+$env:AWS_ACCESS_KEY_ID = [System.Net.NetworkCredential]::new("", $token).Password
+$env:AWS_SECRET_ACCESS_KEY = $env:AWS_ACCESS_KEY_ID
+try {
+    .venv/Scripts/python.exe -m dvc pull -r dagshub
+    if ($LASTEXITCODE -ne 0) { throw "DVC pull failed" }
+    .venv/Scripts/python.exe -m dvc status
+} finally {
+    Remove-Item Env:AWS_ACCESS_KEY_ID,Env:AWS_SECRET_ACCESS_KEY
+    $token.Dispose()
+}
+```
+
+To publish the prepared snapshots from a populated local cache, use `.venv/Scripts/python.exe -m dvc push -r dagshub` with the same credentials. If the local cache already has the files, `dvc checkout` restores them without a remote request.
+
+## Rebuild from the pinned source
+
+Build into a new directory because `data/prepared/` also contains the Git-tracked DVC pointers. Run the following on a checkout with no prepared outputs.
 
 ```powershell
 New-Item -ItemType Directory -Force data/raw | Out-Null
@@ -73,6 +93,8 @@ The pointers are under `data/prepared/`. DVC directory IDs ending in `.dir` cove
 | Manifest | `109877bbd9b72d010cd777148baa7a21` |
 
 Regenerating from the pinned UCI CSV produced byte-identical training, validation and test CSVs and manifest. DVC discovered all four pointers, relinked the data from the local cache, and reported that all data was up to date. The relinked files matched the independent rebuild.
+
+`dvc push -r dagshub` uploaded eight cache objects. A separate checkout started with no prepared payloads and an empty dedicated DVC cache. Running `dvc pull -r dagshub` fetched all eight objects and restored the four CSVs and manifest. DVC status was clean, the Git-tracked pointers were unchanged, all four CSV SHA-256 values matched the table, and the manifest matched its DVC MD5.
 
 If DVC cannot write its Windows system cache, use `$env:DVC_SITE_CACHE_DIR = "$PWD/.cache/dvc-site"` before running DVC.
 
