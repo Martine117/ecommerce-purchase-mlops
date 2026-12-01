@@ -1,0 +1,69 @@
+# Python bytecode, tooling caches, and build output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+build/
+dist/
+*.egg-info/
+
+# Virtual environments and local interpreter settings
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+.azure/
+.aws/
+credentials.json
+secrets.json
+secrets/
+.dvc/config.local
+
+# Dataset payloads and local model artifacts
+/data/
+/datasets/
+/ml/data/
+/ml/datasets/
+online_shoppers_intention.csv
+*.pkl
+*.pickle
+*.joblib
+*.onnx
+*.pt
+*.pth
+*.keras
+/models/
+/artifacts/
+/ml/models/
+/ml/artifacts/
+mlruns/
+mlartifacts/
+mlflow.db
+
+# DVC metadata is tracked; runtime state and credentials are local
+.dvc/cache/
+.dvc/tmp/
+.dvc/plots.local/
+
+# Local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
