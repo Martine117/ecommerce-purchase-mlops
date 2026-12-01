@@ -37,9 +37,10 @@ secrets/
 .dvc/config.local
 
 # Dataset payloads and local model artifacts
-/data/*
+# Require a child name so DVC's Windows directory walk can discover the pointers.
+/data/?*
 !/data/prepared/
-/data/prepared/*
+/data/prepared/?*
 !/data/prepared/v1.dvc
 !/data/prepared/v2.dvc
 !/data/prepared/evaluation.dvc

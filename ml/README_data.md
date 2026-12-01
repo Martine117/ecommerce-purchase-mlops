@@ -72,7 +72,9 @@ The pointers are under `data/prepared/`. DVC directory IDs ending in `.dir` cove
 | Fixed validation and test | `c445e4ec1fbb27234a7076fd24835ef9.dir` |
 | Manifest | `109877bbd9b72d010cd777148baa7a21` |
 
-Regenerating from the pinned UCI CSV produced byte-identical training, validation and test CSVs and manifest. Local DVC status reported no changes.
+Regenerating from the pinned UCI CSV produced byte-identical training, validation and test CSVs and manifest. DVC discovered all four pointers, relinked the data from the local cache, and reported that all data was up to date. The relinked files matched the independent rebuild.
+
+If DVC cannot write its Windows system cache, use `$env:DVC_SITE_CACHE_DIR = "$PWD/.cache/dvc-site"` before running DVC.
 
 ## Azure handoff
 

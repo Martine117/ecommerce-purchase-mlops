@@ -66,6 +66,7 @@ Use the **Remote → Experiments** settings in the existing DagsHub repository t
 After restoring or rebuilding the DVC snapshots, run from a clean Git checkout. Pick a new output directory.
 
 ```powershell
+$env:PYTHONUTF8 = "1"
 .venv/Scripts/python.exe -m ml.train --output artifacts/phase2
 .venv/Scripts/python.exe -m ml.tracking log --run-dir artifacts/phase2
 .venv/Scripts/python.exe -m ml.tracking promote --run-id "<V2-logistic-run-id>" --bootstrap
@@ -81,10 +82,27 @@ New-Item -ItemType Directory -Force .cache | Out-Null
 .venv/Scripts/python.exe -m mlflow server --host 127.0.0.1 --port 5500 --workers 1 --backend-store-uri sqlite:///.cache/phase2-mlflow.db --artifacts-destination .cache/phase2-mlflow-artifacts
 ```
 
-Set `$env:MLFLOW_TRACKING_URI = "http://127.0.0.1:5500"` in the shell where you train, log and promote. The database and model artifacts stay under the ignored `.cache` directory.
+Set `$env:MLFLOW_TRACKING_URI = "http://127.0.0.1:5500"` in the shell where you train, log and promote. Use `PYTHONUTF8=1` as shown above so MLflow run links can be printed in PowerShell. The database and model artifacts stay under the ignored `.cache` directory.
 
 ## Promotion policy
 
 The model is registered as `ecommerce-purchase-predictor`. Bootstrap explicitly approves the validation-selected V2 logistic baseline if its validation ROC-AUC is at least **0.65** and the artifact can be loaded. Once initialized, a candidate must meet the same floor and improve validation ROC-AUC by at least **0.01 absolute** over the current champion, using the same validation CSV checksum. The policy uses validation metrics for promotion. The fixed held-out test metrics are for reporting.
 
 Run promotion from one authorized writer at a time because MLflow alias updates do not provide an atomic compare-and-set operation. An eligible model must be ready before the alias is switched, and the tool checks that the prior alias is still current immediately before switching. Failed quality or split checks retain the existing version. Decisions and reasons are recorded on the evaluated run. V2 random forest's measured validation ROC-AUC of 0.6782 is below the baseline's 0.6850, so it does not meet the promotion threshold.
+
+## Local verification
+
+MLflow 3.11.1 logged the following runs to local experiment `1` from commit `d6eb21db4f75699e32a89dd18946c760993eb469`.
+
+| Configuration | Run ID | Validation ROC-AUC |
+| --- | --- | ---: |
+| V1 logistic | `d58a3b0782cf41bf9f9fcde3044b63a2` | 0.6717 |
+| V1 random forest | `d97d38ae156d48afbf096b59d65c657e` | 0.6685 |
+| V2 logistic | `f1f5ce665306437faddb9a4c7ff43c58` | 0.6850 |
+| V2 random forest | `068c044447d9462d96d813b420cbba3f` | 0.6782 |
+
+The V2 logistic baseline became version `1` of `ecommerce-purchase-predictor`. The `champion` alias resolved to that version, and the model loaded through the alias and predicted on validation rows. The V2 random forest candidate was rejected, and retrying the champion returned `retained`.
+
+The separate local registry model `ecommerce-purchase-predictor-promotion-check` verified the acceptance path with fixture metrics and a loadable baseline artifact. The candidate's validation ROC-AUC went from 0.70 to 0.71 while the fixture test ROC-AUC fell from 0.99 to 0.01. Both versions reached `READY`, the alias advanced from `1` to `2`, and retrying version `2` retained it. The fixture runs were `b81e0eec78bd43409625fc7aeab7e7a5` and `f8ba9af5f4344ab7b38caab7591610b8`.
+
+The full suite passed 30 tests. DagsHub and Azure verification remain pending.
