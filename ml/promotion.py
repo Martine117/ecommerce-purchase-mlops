@@ -20,9 +20,15 @@ def get_champion(client):
     except MlflowException as error:
         if error.error_code == "RESOURCE_DOES_NOT_EXIST":
             return None
-        # The SQLite backend reports a missing alias on an existing model as an invalid parameter.
+        # Some backends return an invalid parameter for an alias that does not exist.
         if error.error_code == "INVALID_PARAMETER_VALUE":
-            if CHAMPION_ALIAS not in client.get_registered_model(MODEL_NAME).aliases:
+            try:
+                model = client.get_registered_model(MODEL_NAME)
+            except MlflowException as model_error:
+                if model_error.error_code == "RESOURCE_DOES_NOT_EXIST":
+                    return None
+                raise
+            if CHAMPION_ALIAS not in model.aliases:
                 return None
         raise
 

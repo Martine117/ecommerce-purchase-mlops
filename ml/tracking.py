@@ -67,13 +67,16 @@ def run_metrics(entry):
     return metrics
 
 
-def verify_run(client, run, tags, metrics):
+def verify_run(client, run, tags, metrics, params):
     return (
         run.info.status == "FINISHED"
         and all(run.data.tags.get(key) == value for key, value in tags.items())
         and all(key in run.data.metrics and math.isclose(run.data.metrics[key], value)
                 for key, value in metrics.items())
+        and all(run.data.params.get(key) == str(value) for key, value in params.items())
         and any(artifact.path == "model/MLmodel" for artifact in client.list_artifacts(run.info.run_id, "model"))
+        and any(artifact.path == "evaluation/metrics.json"
+                for artifact in client.list_artifacts(run.info.run_id, "evaluation"))
     )
 
 
@@ -119,17 +122,22 @@ def log_runs(run_dir):
             "dvc_manifest_id": ids["manifest.json"],
         }
         metrics = run_metrics(entry)
-        prior = next((run for run in previous if verify_run(client, run, tags, metrics)), None)
+        params = {"estimator": entry["model"], **entry["hyperparameters"]}
+        prior = next((run for run in previous if verify_run(client, run, tags, metrics, params)), None)
         if prior is not None:
             recorded[key] = prior.info.run_id
             continue
         with mlflow.start_run(run_name=key, experiment_id=experiment.experiment_id, tags=tags) as run:
             run_id = run.info.run_id
-            mlflow.log_params({"estimator": entry["model"], **entry["hyperparameters"]})
+            mlflow.log_params(params)
             mlflow.log_metrics(metrics)
             mlflow.log_artifacts(str(model_dir), artifact_path="model")
+            mlflow.log_dict(
+                {split: entry[split] for split in ("validation", "test")},
+                "evaluation/metrics.json",
+            )
         saved = client.get_run(run_id)
-        if not verify_run(client, saved, tags, metrics):
+        if not verify_run(client, saved, tags, metrics, params):
             raise RuntimeError(f"Run verification failed for {run_id}.")
         recorded[key] = run_id
     return {"experiment": experiment.name, "experiment_id": experiment.experiment_id, "runs": recorded}

@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 from mlflow.exceptions import MlflowException
-from mlflow.protos.databricks_pb2 import RESOURCE_DOES_NOT_EXIST
+from mlflow.protos.databricks_pb2 import INVALID_PARAMETER_VALUE, RESOURCE_DOES_NOT_EXIST
 
 from ml import promotion
 
@@ -97,6 +97,17 @@ def test_existing_champion_is_retained_on_rerun(registry):
     assert result["decision"] == "retained" and result["champion_version"] == "1"
     client.set_registered_model_alias.assert_not_called()
     register.assert_not_called()
+
+
+def test_missing_model_when_alias_lookup_reports_invalid_parameter(registry):
+    client, _, _ = registry
+    client.get_model_version_by_alias.side_effect = MlflowException(
+        "Missing alias", error_code=INVALID_PARAMETER_VALUE,
+    )
+    client.get_registered_model.side_effect = MlflowException(
+        "Missing model", error_code=RESOURCE_DOES_NOT_EXIST,
+    )
+    assert promotion.get_champion(client) is None
 
 
 def test_unloadable_artifact_leaves_champion_intact(registry):
