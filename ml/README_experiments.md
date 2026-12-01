@@ -73,7 +73,7 @@ $env:PYTHONUTF8 = "1"
 .venv/Scripts/python.exe -m ml.tracking promote --run-id "<candidate-run-id>"
 ```
 
-The log command verifies the snapshot manifest and DVC status. It records four runs with model parameters, thresholds, validation and test metrics and confusion matrix counts, Git SHA, DVC IDs, and the complete MLflow model directory. It reads back the finished run and its artifact listing before returning each run ID. The promotion command loads the model artifact before assigning the alias and reads back the version after assignment. In DagsHub, verify each run under **Experiments** and the version and alias under **Model Registry**. [DagsHub MLflow setup](https://dagshub.com/docs/integration_guide/mlflow_tracking/)
+The log command verifies the snapshot manifest and DVC status. It records four runs with model parameters, thresholds, validation and test metrics and confusion matrix counts, Git SHA, DVC IDs, the complete MLflow model directory, and `evaluation/metrics.json`. It reads back the finished run and its artifact listing before returning each run ID. The promotion command loads the model artifact before assigning the alias and reads back the version after assignment. In DagsHub, verify each run under **Experiments** and the version and alias under **Model Registry**. [DagsHub MLflow setup](https://dagshub.com/docs/integration_guide/mlflow_tracking/)
 
 For a local rehearsal, use the development requirements and start the server in a separate PowerShell session from the repository root.
 
@@ -105,4 +105,19 @@ The V2 logistic baseline became version `1` of `ecommerce-purchase-predictor`. T
 
 The separate local registry model `ecommerce-purchase-predictor-promotion-check` verified the acceptance path with fixture metrics and a loadable baseline artifact. The candidate's validation ROC-AUC went from 0.70 to 0.71 while the fixture test ROC-AUC fell from 0.99 to 0.01. Both versions reached `READY`, the alias advanced from `1` to `2`, and retrying version `2` retained it. The fixture runs were `b81e0eec78bd43409625fc7aeab7e7a5` and `f8ba9af5f4344ab7b38caab7591610b8`.
 
-The full suite passed 30 tests. DagsHub and Azure verification remain pending.
+The full suite passed 30 tests during local verification.
+
+## DagsHub verification
+
+The four configurations were retrained from commit `7bc6006de6037f8243f110afc632bb5e3641e8c5`. The new runs finished in DagsHub experiment `0`, with the same metrics as the local rehearsal. Parameters, metrics, provenance tags, model files and evaluation artifacts were verified through the remote API. [DagsHub experiment](https://dagshub.com/Martine117/ecommerce-purchase-mlops.mlflow/#/experiments/0)
+
+| Configuration | DagsHub run ID |
+| --- | --- |
+| V1 logistic | `89e4221f9c474697a07a107ff22df7fa` |
+| V1 random forest | `8cc41149d70240d687293dae8005c716` |
+| V2 logistic | `c564247039ae46ca8ebeafb8696f7e36` |
+| V2 random forest | `870a8d37ef524b74b3de58964f483d30` |
+
+The remote registry had no champion before bootstrap. V2 logistic led validation at 0.6850 ROC-AUC, passed the 0.65 floor, and used the fixed validation checksum. Version `1` of `ecommerce-purchase-predictor` reached `READY` with the `champion` alias. Loading by alias matched the local export's predictions on all 20 checked validation rows.
+
+The full suite passed 31 tests after the DagsHub integration changes. Azure verification remains pending.
