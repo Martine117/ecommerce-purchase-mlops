@@ -7,3 +7,6 @@ data
 tests
 **/__pycache__
 .pytest_cache
+mlruns
+*.db
+.github
