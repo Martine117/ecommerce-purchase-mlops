@@ -1,0 +1,73 @@
+name: continuous-training
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_version:
+        description: Dataset version delivered
+        required: true
+        type: choice
+        options: [v1, v2]
+      model_name:
+        description: Registry model
+        required: true
+        type: choice
+        default: ecommerce-purchase-demo
+        options: [ecommerce-purchase-demo, ecommerce-purchase-predictor]
+      candidate:
+        description: Candidate model type
+        type: choice
+        default: logistic
+        options: [logistic, random_forest]
+      force_retrain:
+        description: Controlled retention test (retrain on the same release)
+        type: boolean
+        default: false
+
+concurrency:
+  group: registry-${{ inputs.model_name }}
+  cancel-in-progress: false
+
+jobs:
+  ct:
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      PROD_URL: ${{ vars.PROD_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: ml/requirements.txt
+
+      - name: Install
+        run: pip install -r ml/requirements.txt "dvc[azure]"
+
+      - name: 1. Fetch the DVC snapshot from Azure
+        env:
+          AZURE_SAS_TOKEN: ${{ secrets.AZURE_SAS_TOKEN }}
+        run: |
+          dvc remote modify --local azure sas_token "$AZURE_SAS_TOKEN"
+          dvc pull -r azure
+
+      - name: 2-4. Validate, evaluate champion, train, gate, promote or retain
+        id: ct
+        run: >
+          python -m ml.ct
+          --dataset-version ${{ inputs.dataset_version }}
+          --model-name ${{ inputs.model_name }}
+          --candidate ${{ inputs.candidate }}
+          ${{ inputs.force_retrain && '--force-retrain' || '' }}
+
+      - name: 5a. Verify the demo champion in a fresh container
+        if: inputs.model_name == 'ecommerce-purchase-demo' && steps.ct.outputs.champion_version != ''
+        run: bash scripts/verify_champion.sh "${{ inputs.model_name }}" "${{ steps.ct.outputs.champion_version }}"
+
+      - name: 5b. Redeploy production and verify the live version
+        if: inputs.model_name == 'ecommerce-purchase-predictor' && steps.ct.outputs.decision == 'promoted'
+        run: bash scripts/verify_production.sh "${{ steps.ct.outputs.champion_version }}"
