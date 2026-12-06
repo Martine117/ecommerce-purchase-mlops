@@ -1,0 +1,73 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/martine117/ecommerce-purchase-mlops
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      PROD_URL: ${{ vars.PROD_URL }}
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+      MODEL_NAME: ${{ vars.MODEL_NAME || 'ecommerce-purchase-predictor' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image tagged with the commit SHA
+        run: |
+          docker build --build-arg GIT_SHA=$GITHUB_SHA -t $IMAGE:$GITHUB_SHA .
+          docker push $IMAGE:$GITHUB_SHA
+          echo "Pushed $IMAGE:$GITHUB_SHA"
+
+      - name: Render not configured yet
+        if: env.RENDER_DEPLOY_HOOK == '' || env.PROD_URL == ''
+        run: echo "::warning::Image pushed. Set RENDER_DEPLOY_HOOK and PROD_URL, then re-run this workflow."
+
+      - name: Deploy exactly this image to Render
+        if: env.RENDER_DEPLOY_HOOK != '' && env.PROD_URL != ''
+        run: |
+          img=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$IMAGE:$GITHUB_SHA")
+          curl -fsS -X POST "${RENDER_DEPLOY_HOOK}&imgURL=${img}" > /dev/null
+
+      - name: Wait until the new image is live and ready
+        if: env.RENDER_DEPLOY_HOOK != '' && env.PROD_URL != ''
+        run: |
+          for i in $(seq 1 90); do
+            sha=$(curl -fs "$PROD_URL/model-info" | jq -r .git_sha 2>/dev/null || true)
+            ready=$(curl -s -o /dev/null -w '%{http_code}' "$PROD_URL/ready")
+            if [ "$sha" = "$GITHUB_SHA" ] && [ "$ready" = "200" ]; then echo "Live and ready"; exit 0; fi
+            sleep 10
+          done
+          echo "New image never became ready. Render keeps the previous version serving."; exit 1
+
+      - uses: actions/setup-python@v5
+        if: env.RENDER_DEPLOY_HOOK != '' && env.PROD_URL != ''
+        with:
+          python-version: "3.13"
+
+      - name: Live smoke test (real prediction and expected model version)
+        if: env.RENDER_DEPLOY_HOOK != '' && env.PROD_URL != ''
+        run: |
+          pip install mlflow-skinny
+          expected=$(python scripts/champion_version.py)
+          curl -fs -X POST "$PROD_URL/predict" -H 'Content-Type: application/json' \
+            -d '{"Month":"May","OperatingSystems":3,"Browser":2,"Region":1,"TrafficType":1,"VisitorType":"Returning_Visitor","Weekend":true}' \
+            | tee out.json
+          jq -e --arg v "$expected" '.model_version == $v' out.json
