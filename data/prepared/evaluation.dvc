@@ -1,0 +1,6 @@
+outs:
+- md5: c445e4ec1fbb27234a7076fd24835ef9.dir
+  size: 521166
+  nfiles: 2
+  hash: md5
+  path: evaluation
