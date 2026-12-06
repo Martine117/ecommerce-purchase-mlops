@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.2.0
+dvc[azure,s3]==3.67.1
+mlflow==3.11.1
