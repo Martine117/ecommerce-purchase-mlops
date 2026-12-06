@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Purchase prediction</title>
+  <style>
+    body { margin: 0; background: #f2f6f4; color: #16342a; font: 16px system-ui, sans-serif; }
+    main { max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
+    form { display: grid; gap: 1rem; padding: 1.25rem; background: white; border-radius: 12px; }
+    #fields { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    label { display: grid; gap: .35rem; }
+    select, button { padding: .6rem; font: inherit; }
+    button { background: #174d40; color: white; border: 0; border-radius: 6px; cursor: pointer; }
+    output { display: block; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Purchase prediction</h1>
+    <p>Enter the details available at the start of a shopping session, or try the prefilled sample.</p>
+
+    <form id="session">
+      <div id="fields"></div>
+      <button type="submit">Predict purchase</button>
+    </form>
+
+    <output id="result" role="status"></output>
+  </main>
+
+  <script>
+    const form = document.querySelector("#session");
+    const fields = document.querySelector("#fields");
+    const button = form.querySelector("button");
+    const result = document.querySelector("#result");
+    const range = count => Array.from({ length: count }, (_, i) => i + 1);
+
+    const options = [
+      ["Month", "Month", ["Jan", "Feb", "Mar", "Apr", "May", "June", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], "May"],
+      ["VisitorType", "Visitor type", ["New_Visitor", "Returning_Visitor", "Other"], "Returning_Visitor"],
+      ["OperatingSystems", "Operating system code", range(8), 3],
+      ["Browser", "Browser code", range(13).filter(code => code !== 9), 2],
+      ["Region", "Region code", range(9), 1],
+      ["TrafficType", "Traffic source code", range(20), 1],
+      ["Weekend", "Weekend", [true, false], true]
+    ];
+
+    for (const [name, title, values, initial] of options) {
+      const label = document.createElement("label");
+      label.textContent = title;
+
+      const select = document.createElement("select");
+      select.name = name;
+
+      for (const value of values) {
+        const text = typeof value === "boolean"
+          ? (value ? "Yes" : "No")
+          : String(value).replaceAll("_", " ");
+
+        select.add(new Option(text, JSON.stringify(value), false, value === initial));
+      }
+
+      label.append(select);
+      fields.append(label);
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      button.disabled = true;
+      result.textContent = "Predicting…";
+
+      try {
+        const payload = Object.fromEntries(
+          Array.from(new FormData(form), ([name, value]) => [name, JSON.parse(value)])
+        );
+
+        const response = await fetch("/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+          result.textContent = `Prediction failed (HTTP ${response.status}).`;
+          return;
+        }
+
+        const prediction = await response.json();
+        const label = prediction.purchase ? "Purchase predicted" : "No purchase predicted";
+        const percentage = (prediction.probability * 100).toFixed(1);
+
+        result.textContent =
+          `${label}. Estimated purchase probability: ${percentage}%. Model version: ${prediction.model_version}.`;
+      } catch {
+        result.textContent = "Could not reach the prediction service. Try again.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
