@@ -1,5 +1,8 @@
+[core]
+    remote = azure
 ['remote "azure"']
-    url = azure://phase2-placeholder/ecommerce-purchase-mlops
+    url = azure://dvc/ecommerce-purchase-mlops
+    account_name = wut2026
 ['remote "dagshub"']
     url = s3://dvc
     endpointurl = https://dagshub.com/Martine117/ecommerce-purchase-mlops.s3
