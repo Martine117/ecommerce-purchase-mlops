@@ -9,7 +9,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/martine117/ecommerce-purchase-mlops
+  IMAGE: ghcr.io/walaamakke1/ecommerce-purchase-mlops
 
 jobs:
   deploy:
@@ -27,8 +27,8 @@ jobs:
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: walaamakke1
+          password: ${{ secrets.GHCR_TOKEN }}
 
       - name: Build and push the image tagged with the commit SHA
         run: |
