@@ -10,6 +10,8 @@ RUN python -m pip install --no-cache-dir \
 
 COPY ml/ ml/
 COPY app/main.py app/index.html app/
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
 
 USER appuser
 EXPOSE 8000

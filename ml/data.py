@@ -33,7 +33,7 @@ SPLIT_FILES = {
     "test": "evaluation/test.csv",
 }
 UCI_SHA256 = "b3055ee355f59134d851d32641183cb4a8b45def7124d2f50442a042f358e0d9"
-MONTHS = frozenset("Jan Feb Mar Apr May June Jul Aug Sep Oct Nov Dec".split())
+MONTHS = frozenset(["Jan", "Feb", "Mar", "Apr", "May", "June", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
 VISITORS = frozenset(("New_Visitor", "Returning_Visitor", "Other"))
 
 

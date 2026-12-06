@@ -1,0 +1,68 @@
+name: ci
+on:
+  pull_request:
+    branches: [dev, staging, main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: ml/requirements.txt
+
+      - name: Install
+        run: pip install -r ml/requirements.txt pytest httpx ruff
+
+      - name: Lint
+        run: ruff check app ml tests scripts
+
+      - name: Unit tests (mocked registry, no DagsHub)
+        run: python -m pytest -q
+
+      - name: Docker build
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t app:ci .
+
+      - name: Start a local test MLflow registry
+        run: |
+          pip install "mlflow==$(pip show mlflow-skinny | awk '/^Version/{print $2}')"
+          mlflow server --host 127.0.0.1 --port 5000 \
+            --backend-store-uri "sqlite:///$RUNNER_TEMP/mlflow.db" \
+            --artifacts-destination "$RUNNER_TEMP/artifacts" > "$RUNNER_TEMP/mlflow.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:5000/health && break; sleep 2; done
+
+      - name: Register a test champion model
+        env:
+          MLFLOW_TRACKING_URI: http://127.0.0.1:5000
+        run: echo "EXPECTED=$(python scripts/make_ci_registry.py | tail -n1)" >> "$GITHUB_ENV"
+
+      - name: Start the container against the test registry
+        run: |
+          docker run -d --name app --network host \
+            -e MLFLOW_TRACKING_URI=http://127.0.0.1:5000 -e PORT=8000 app:ci
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/ready && exit 0; sleep 2; done
+          docker logs app; exit 1
+
+      - name: Smoke test (real prediction, version, bad input)
+        run: |
+          curl -fs http://127.0.0.1:8000/model-info | tee info.json
+          jq -e --arg v "$EXPECTED" --arg sha "${{ github.sha }}" \
+            '.model_version == $v and .git_sha == $sha' info.json
+          curl -fs -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
+            -d '{"Month":"May","OperatingSystems":3,"Browser":2,"Region":1,"TrafficType":1,"VisitorType":"Returning_Visitor","Weekend":true}' \
+            | tee out.json
+          jq -e --arg v "$EXPECTED" \
+            '.model_version == $v and .probability >= 0 and .probability <= 1 and (.purchase | type == "boolean")' out.json
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/predict \
+            -H 'Content-Type: application/json' -d '{"Month":"Foo"}')
+          test "$code" = "422"
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          docker logs app || true
+          cat "$RUNNER_TEMP/mlflow.log" || true

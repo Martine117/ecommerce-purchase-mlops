@@ -1,17 +1,16 @@
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
 
 import mlflow.sklearn
 import pandas as pd
 from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse
 from mlflow import MlflowClient
-from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ml.tracking import configure_tracking
-
-from pathlib import Path
-
-from fastapi.responses import FileResponse
 
 
 class SessionInput(BaseModel):
@@ -39,7 +38,7 @@ class SessionInput(BaseModel):
 async def lifespan(app: FastAPI):
     configure_tracking()
 
-    name = "ecommerce-purchase-predictor"
+    name = os.getenv("MODEL_NAME", "ecommerce-purchase-predictor")
     champion = MlflowClient().get_model_version_by_alias(name, "champion")
     version = str(champion.version)
     model = mlflow.sklearn.load_model(f"models:/{name}/{version}")
@@ -56,6 +55,7 @@ async def lifespan(app: FastAPI):
     model.predict_proba(pd.DataFrame([startup_sample.model_dump()]))
 
     app.state.model = model
+    app.state.model_name = name
     app.state.model_version = version
     yield
 
@@ -78,6 +78,14 @@ def ready(request: Request):
     return {
         "ready": True,
         "model_version": request.app.state.model_version,
+    }
+    
+@app.get("/model-info")
+def model_info(request: Request):
+    return {
+        "model_name": request.app.state.model_name,
+        "model_version": request.app.state.model_version,
+        "git_sha": os.getenv("GIT_SHA", "unknown"),
     }
     
 @app.get("/", include_in_schema=False)
