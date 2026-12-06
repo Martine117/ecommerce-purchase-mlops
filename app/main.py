@@ -1,18 +1,16 @@
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
 
 import mlflow.sklearn
 import pandas as pd
 from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse
 from mlflow import MlflowClient
-from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ml.tracking import configure_tracking
-
-from pathlib import Path
-
-from fastapi.responses import FileResponse
 
 
 class SessionInput(BaseModel):

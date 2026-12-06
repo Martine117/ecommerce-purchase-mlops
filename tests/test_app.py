@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from app import main
 
-
 SAMPLE = {
     "Month": "May",
     "OperatingSystems": 3,
@@ -134,15 +133,19 @@ def test_loads_champion_even_when_newer_versions_exist(monkeypatch, model_name, 
 
 
 @pytest.mark.parametrize(
-    "failure",
-    ["missing_alias", "registry_unreachable", "warmup_fails"],
+    ("failure", "expected_error"),
+    [
+        ("missing_alias", LookupError),
+        ("registry_unreachable", ConnectionError),
+        ("warmup_fails", ValueError),
+    ],
 )
-def test_app_does_not_start_when_champion_cannot_serve(monkeypatch, failure):
+def test_app_does_not_start_when_champion_cannot_serve(monkeypatch, failure, expected_error):
     monkeypatch.delenv("MODEL_NAME", raising=False)
     registry = Mock()
     model = Mock()
     if failure == "missing_alias":
-        registry.get_model_version_by_alias.side_effect = Exception("alias champion not found")
+        registry.get_model_version_by_alias.side_effect = LookupError("alias champion not found")
     elif failure == "registry_unreachable":
         registry.get_model_version_by_alias.side_effect = ConnectionError("registry unreachable")
     else:
@@ -152,6 +155,5 @@ def test_app_does_not_start_when_champion_cannot_serve(monkeypatch, failure):
     monkeypatch.setattr(main, "MlflowClient", lambda: registry)
     monkeypatch.setattr(main.mlflow.sklearn, "load_model", Mock(return_value=model))
 
-    with pytest.raises(Exception):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(expected_error), TestClient(main.app):
+        pass
