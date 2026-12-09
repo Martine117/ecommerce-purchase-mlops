@@ -74,3 +74,6 @@ mlflow.db
 .idea/
 .DS_Store
 Thumbs.db
+
+# DVC pointer for the monitoring drift snapshot
+!/data/drift.dvc
