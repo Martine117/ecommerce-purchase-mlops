@@ -5,3 +5,5 @@ scipy==1.18.1
 mlflow-skinny==3.11.1
 python-dotenv==1.2.2
 PyYAML==6.0.4
+structlog
+prometheus-client
