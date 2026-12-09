@@ -83,6 +83,10 @@ def load_drift_reference(champion):
     if not run_id:
         return None
     try:
+        available = {item.path for item in MlflowClient().list_artifacts(run_id)}
+        if "training-profile.json" not in available:
+            log.warning("drift_reference_missing", run_id=run_id, error="no training-profile.json")
+            return None
         path = mlflow.artifacts.download_artifacts(run_id=run_id, artifact_path="training-profile.json")
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except Exception as error:  # noqa: BLE001 - drift is optional; the app must still serve
