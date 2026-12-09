@@ -40,6 +40,8 @@ model = Pipeline([
 
 with mlflow.start_run():
     mlflow.sklearn.log_model(model, "model", registered_model_name=name)
+    profile = {col: X[col].astype(str).value_counts(normalize=True).round(6).to_dict() for col in X.columns}
+    mlflow.log_dict(profile, "training-profile.json")
 
 client = MlflowClient()
 version = max(int(v.version) for v in client.search_model_versions(f"name='{name}'"))

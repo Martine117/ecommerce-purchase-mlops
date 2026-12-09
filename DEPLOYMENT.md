@@ -83,3 +83,14 @@ The app writes to standard output. Render keeps the log stream (Dashboard → se
 | X. Dev/prod parity | The same Dockerfile runs in CI, staging, CT verification and production |
 | XI. Logs | Written to stdout as an event stream and collected by Render and GitHub Actions |
 | XII. Admin processes | CT, rollback and the controlled test run as one-off commands (`python -m ml.ct`, `ml.rollback`, `ml.controlled_degrade`) from the same codebase |
+## Monitoring
+
+Local stack: `docker compose up -d` starts the API (demo model, fault injection enabled), Prometheus (scrapes `/metrics` every 5 s) and Grafana (http://localhost:3000, dashboard `monitoring/dashboard.json`).
+
+- **Logs:** one JSON object per line on stdout (structlog), level from `LOG_LEVEL`. Startup logs the loaded model version; every request logs method, path, status and duration; every prediction logs model version, prediction, score, latency, feature count and missing values. Each line carries the request's `X-Request-ID`, which is also returned in the response. Input rows and credentials are never logged. Docker keeps at most 3 log files of 10 MB.
+- **Metrics:** `http_requests_total`, `http_request_duration_seconds`, `predictions_total`, `model_info`, `feature_drift`.
+- **Drift:** every 100 predictions, total variation distance per feature between the last 500 inputs and the champion's `training-profile.json` (from its `approval_run_id` run), so drift follows a rollback. Threshold 0.20 (`ml/drift.py`). The drifted file `data/drift/v3_evaluation.csv` (`python -m ml.make_v3`, tracked by DVC) raised Month to 0.37 and TrafficType to 0.26; normal traffic stays below 0.06.
+- **Alerts (email):** API down (`up{job="api"} < 1` for 1 min), high error rate (5xx share of `/predict` above 5% for 2 min), data drift (`max(feature_drift)` at or above 0.20 for 2 min; investigate, do not retrain automatically). Each was triggered and resolved: `docker compose stop api`, `scripts/replay.py --broken`, and the v3 drift replay.
+- **Fault injection** (`ENABLE_FAULT_INJECTION=true` plus header `X-Fail: 1`) exists only in the local compose stack, never on Render.
+- **Rollback watch:** rolling the demo champion from version 3 to 1 and back is visible in the "Model version served" panel and in the `model_loaded` and `prediction_made` logs.
+- **Production:** the live Render app emits the same JSON logs (Render log stream) and serves `/metrics`; the production model's drift reference was added with `python -m ml.backfill_profile`.
