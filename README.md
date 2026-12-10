@@ -15,6 +15,7 @@ Open the URL, choose the seven session details and press **Predict purchase**. T
 | `/predict` | POST | `{"purchase": bool, "probability": float, "model_version": "1"}` |
 | `/model-info` | GET | Loaded model name, concrete registry version and image commit SHA |
 | `/ready` | GET | 200 only after the champion model is loaded and a warm-up prediction succeeded |
+| `/metrics` | GET | Prometheus metrics: requests, latency, predictions, model version and feature drift |
 
 ### Sample inputs
 
@@ -37,6 +38,7 @@ Browser → Render (Docker image ghcr.io/walaamakke1/ecommerce-purchase-mlops:<c
         → FastAPI app resolves the MLflow "champion" alias → loads that concrete version
 MLflow Tracking + Model Registry: DagsHub      Data snapshots: DVC → Azure Blob Storage (wut2026/dvc)
 GitHub Actions: CI on pull requests · staging validation · production deploy · continuous training · rollback
+Monitoring: JSON logs · Prometheus metrics · Grafana dashboard and email alerts (docker compose)
 ```
 
 ## Team responsibilities
@@ -45,7 +47,7 @@ GitHub Actions: CI on pull requests · staging validation · production deploy �
 | --- | --- | --- |
 | 1 · ML and data | `ml/` · DVC snapshots, split design, preprocessing, training, experiment tracking and promotion criteria | Feature schema, evaluation gates and model registry contract |
 | 2 · Application | `app/` and application tests in `tests/` · inference, input validation, readiness and loaded model version | Sample inputs and the prediction and readiness interfaces |
-| 3 · DevOps | `.github/workflows/`, `scripts/`, container packaging, `DEPLOYMENT.md` · CI/CD, hosting, continuous training and rollback | ML commands and app interfaces wired into verified workflows |
+| 3 · DevOps | `.github/workflows/`, `scripts/`, `monitoring/`, container packaging, `DEPLOYMENT.md` · CI/CD, hosting, continuous training, rollback and monitoring | ML commands and app interfaces wired into verified workflows |
 
 Each member owns tests for their component. Teammates review changes that affect shared interfaces.
 
@@ -58,9 +60,9 @@ Open a reviewed pull request from a short-lived `feature/*` branch into `dev`. P
 | `main` | Production releases; every push deploys |
 | `staging` | Release candidate validation |
 | `dev` | Team integration |
-| `feature/*` | Short-lived work branches from `dev` (for example `feature/ml-pipeline`, `feature/web-app`, `feature/ci-cd`, `feature/ct`) |
+| `feature/*` | Short-lived work branches from `dev` (for example `feature/ml-pipeline`, `feature/web-app`, `feature/ci-cd`, `feature/ct`, `feature/monitoring`) |
 
-`dev`, `staging` and `main` are protected: changes arrive only through pull requests, one approval is required, and the `ci` check must pass before merging.
+`dev`, `staging` and `main` are protected by a GitHub ruleset: changes arrive only through pull requests, one approval is required, the `ci` check must pass before merging, and force pushes and deletions are blocked.
 
 ## Workflows and triggers
 
@@ -90,20 +92,34 @@ Demonstration on the separate registry model `ecommerce-purchase-demo` (producti
 
 On real data the v2 candidates never beat the v1 champion by the fixed +0.01, so promotion is shown with a clearly labelled controlled test, as the assignment allows.
 
+## Monitoring
+
+`docker compose up -d` starts the API (demo model), Prometheus and Grafana (http://localhost:3000, dashboard `monitoring/dashboard.json`).
+
+- **Logs:** one JSON line per event with a request ID (`model_loaded`, `request`, `prediction_made`); input rows and credentials are never logged.
+- **Metrics at `/metrics`:** `http_requests_total`, `http_request_duration_seconds`, `predictions_total`, `model_info`, `feature_drift`.
+- **Drift:** every 100 predictions, the last 500 inputs are compared with the champion's training profile per feature (total variation distance, threshold 0.20). Normal traffic stays below 0.06; simulated holiday traffic (`data/drift/v3_evaluation.csv`) raised Month to 0.37 and TrafficType to 0.26.
+- **Email alerts, each fired and resolved:** API down for 1 minute; more than 5% server errors for 2 minutes; drift at or above 0.20 for 2 minutes (investigate, do not retrain automatically).
+- **Rollback watch:** switching the demo champion 3 → 1 → 3 is visible in the dashboard and in the logs.
+
+Details in [DEPLOYMENT.md](DEPLOYMENT.md#monitoring).
+
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `app/` | FastAPI app and web form |
-| `ml/` | Data preparation, training, tracking, promotion, CT and rollback |
-| `tests/` | Application, ML and promotion-gate tests |
-| `scripts/` | CI test registry and serving verification helpers |
+| `ml/` | Data preparation, training, tracking, promotion, CT, rollback and drift |
+| `tests/` | Application, ML, promotion-gate and monitoring tests |
+| `scripts/` | CI test registry, serving verification helpers and traffic replay |
 | `data/prepared/*.dvc` | DVC pointers to the dataset snapshots |
+| `data/drift.dvc` | DVC pointer to the drifted monitoring data (v3) |
+| `monitoring/`, `docker-compose.yml` | Prometheus, Grafana and the dashboard |
 | `.github/workflows/` | CI, staging, deploy, CT and rollback workflows |
 
 ## Further documentation
 
-- [DEPLOYMENT.md](DEPLOYMENT.md): jobs, secrets, reproducing a deployment, rollback, failure handling and the twelve factors
+- [DEPLOYMENT.md](DEPLOYMENT.md): jobs, secrets, reproducing a deployment, rollback, failure handling, the twelve factors and monitoring
 - [ml/README_data.md](ml/README_data.md): data source, licence, splits and snapshot hashes
 - [ml/README_experiments.md](ml/README_experiments.md): metrics, quality gates and model selection evidence
 - [app/README.md](app/README.md): application details
